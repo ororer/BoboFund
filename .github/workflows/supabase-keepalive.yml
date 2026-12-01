@@ -1,0 +1,26 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # רץ בימי ראשון ורביעי ב-06:00 בבוקר (פעם ב-3-4 ימים)
+    - cron: '0 6 * * 0,3'
+  workflow_dispatch: # מאפשר הרצה יזומה לבדיקה בלחיצת כפתור
+
+jobs:
+  keep_alive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase API Root
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" \
+            -H "Authorization: Bearer ${{ secrets.SUPABASE_ANON_KEY }}" \
+            "${{ secrets.SUPABASE_URL }}/rest/v1/")
+          
+          echo "Supabase response code: $STATUS"
+          
+          # קוד 200 מאשר שהבקשה עברה ונרשמה פעילות
+          if [ "$STATUS" -ne 200 ]; then
+            echo "Keep-alive ping failed or returned unexpected code."
+            exit 1
+          fi
