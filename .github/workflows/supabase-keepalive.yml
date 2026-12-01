@@ -2,46 +2,23 @@ name: Supabase Keep-Alive
 
 on:
   schedule:
-    # רץ בימי ראשון ורביעי בשעה 06:00 בבוקר
     - cron: '0 6 * * 0,3'
-  workflow_dispatch: # מאפשר הרצה ידנית לבדיקה
+  workflow_dispatch:
 
 jobs:
   keep_alive:
     runs-on: ubuntu-latest
     steps:
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Ping Supabase using official JS Client
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      - name: Inspect Supabase Response
         run: |
-          npm install @supabase/supabase-js --no-save
-          node -e "
-            const { createClient } = require('@supabase/supabase-js');
-            const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+          echo "Testing connection to: ${{ secrets.SUPABASE_URL }}"
+          
+          # ביצוע פנייה והדפסת גוף התגובה והקוד במדויק
+          RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" \
+            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" \
+            -H "Authorization: Bearer ${{ secrets.SUPABASE_ANON_KEY }}" \
+            "${{ secrets.SUPABASE_URL }}/rest/v1/")
             
-            async function ping() {
-              console.log('Connecting to Supabase at:', process.env.SUPABASE_URL);
-              // שאילתת בדיקה פשוטה על הטבלאות
-              const { data, error, status } = await supabase.from('_keep_alive_test').select('*').limit(1);
-              
-              console.log('Supabase returned HTTP Status:', status);
-              
-              // 401 מעיד על מפתח שגוי לחלוטין
-              if (status === 401) {
-                console.error('Authentication failed: 401 Unauthorized.');
-                process.exit(1);
-              }
-              
-              // כל סטטוס אחר (200, 404, 400 - כי הטבלה לא קיימת) מוכיח שהבקשה נרשמה בשרת ואופס מונה ההקפאה
-              console.log('Traffic registered successfully! Project activity confirmed.');
-              process.exit(0);
-            }
-            
-            ping();
-          "
+          echo "--- Supabase Raw Response ---"
+          echo "$RESPONSE"
+          echo "------------------------------"
