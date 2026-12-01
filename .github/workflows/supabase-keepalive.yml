@@ -2,23 +2,37 @@ name: Supabase Keep-Alive
 
 on:
   schedule:
+    # רץ בימי ראשון ורביעי ב-06:00 בבוקר
     - cron: '0 6 * * 0,3'
-  workflow_dispatch:
+  workflow_dispatch: # מאפשר הרצה יזומה לבדיקה
 
 jobs:
   keep_alive:
     runs-on: ubuntu-latest
     steps:
-      - name: Inspect Supabase Response
+      - name: Ping Supabase Services
         run: |
-          echo "Testing connection to: ${{ secrets.SUPABASE_URL }}"
-          
-          # ביצוע פנייה והדפסת גוף התגובה והקוד במדויק
-          RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" \
-            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" \
-            -H "Authorization: Bearer ${{ secrets.SUPABASE_ANON_KEY }}" \
-            "${{ secrets.SUPABASE_URL }}/rest/v1/")
-            
-          echo "--- Supabase Raw Response ---"
-          echo "$RESPONSE"
-          echo "------------------------------"
+          URL="${{ secrets.SUPABASE_URL }}"
+          URL="${URL%/}"
+          KEY="${{ secrets.SUPABASE_ANON_KEY }}"
+
+          echo "Pinging Supabase Project to prevent pause..."
+
+          # 1. פנייה ל-Health Endpoint של שרת ה-Auth (מחזיר תמיד 200 כשהפרויקט ער)
+          HEALTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${URL}/auth/v1/health")
+          echo "Auth Service Health Status: $HEALTH_STATUS"
+
+          # 2. פנייה ל-API עם ה-Publishable Key החדש כ-apikey בלבד
+          API_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "apikey: ${KEY}" \
+            "${URL}/rest/v1/")
+          echo "REST Service Status: $API_STATUS"
+
+          # אם השרת החזיר מענה (200, או כל סטטוס שמראה שהשרת חי ולא נפל ברשת)
+          if [ "$HEALTH_STATUS" -eq 200 ] || [ "$API_STATUS" -eq 200 ] || [ "$API_STATUS" -eq 404 ]; then
+            echo "Success! Supabase instance is active and traffic was registered."
+            exit 0
+          else
+            echo "Error: Server unreachable or down. Health: $HEALTH_STATUS, API: $API_STATUS"
+            exit 1
+          fi
