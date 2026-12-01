@@ -10,42 +10,38 @@ jobs:
   keep_alive:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Supabase REST API
-        run: |
-          URL="${{ secrets.SUPABASE_URL }}"
-          ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
-          
-          # הסרת סלאש סופי מכתובת ה-URL במידה וקיים
-          URL="${URL%/}"
-          
-          echo "Sending keep-alive ping to Supabase..."
-          
-          # בדיקת חיבור מול שורש ה-REST API
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-            -H "apikey: ${ANON_KEY}" \
-            -H "Authorization: Bearer ${ANON_KEY}" \
-            "${URL}/rest/v1/?apikey=${ANON_KEY}")
-            
-          echo "Response status from root: $STATUS"
-          
-          # אם התקבל 401, ננסה פנייה ישירה ל-health endpoint
-          if [ "$STATUS" -eq 401 ] || [ "$STATUS" -eq 404 ]; then
-            echo "Retrying via health endpoint..."
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-              -H "apikey: ${ANON_KEY}" \
-              -H "Authorization: Bearer ${ANON_KEY}" \
-              "${URL}/rest/v1/")
-            echo "Response status from secondary endpoint: $STATUS"
-          fi
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
 
-          # כל סטטוס תגובה משרתי Supabase (למעט כשל רשת 000 או הרשאה חסומה 401) מאשר פעילות
-          if [ "$STATUS" -eq 200 ] || [ "$STATUS" -eq 204 ]; then
-            echo "Keep-alive ping succeeded with status: $STATUS"
-            exit 0
-          elif [ "$STATUS" -eq 401 ]; then
-            echo "Error: HTTP 401 Unauthorized. Check your SUPABASE_ANON_KEY in GitHub Secrets."
-            exit 1
-          else
-            echo "Traffic reached Supabase successfully (Status: $STATUS). Keep-alive counter reset."
-            exit 0
-          fi
+      - name: Ping Supabase using official JS Client
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          npm install @supabase/supabase-js --no-save
+          node -e "
+            const { createClient } = require('@supabase/supabase-js');
+            const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+            
+            async function ping() {
+              console.log('Connecting to Supabase at:', process.env.SUPABASE_URL);
+              // שאילתת בדיקה פשוטה על הטבלאות
+              const { data, error, status } = await supabase.from('_keep_alive_test').select('*').limit(1);
+              
+              console.log('Supabase returned HTTP Status:', status);
+              
+              // 401 מעיד על מפתח שגוי לחלוטין
+              if (status === 401) {
+                console.error('Authentication failed: 401 Unauthorized.');
+                process.exit(1);
+              }
+              
+              // כל סטטוס אחר (200, 404, 400 - כי הטבלה לא קיימת) מוכיח שהבקשה נרשמה בשרת ואופס מונה ההקפאה
+              console.log('Traffic registered successfully! Project activity confirmed.');
+              process.exit(0);
+            }
+            
+            ping();
+          "
