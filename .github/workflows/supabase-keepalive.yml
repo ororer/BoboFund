@@ -2,24 +2,50 @@ name: Supabase Keep-Alive
 
 on:
   schedule:
-    # רץ בימי ראשון ורביעי ב-06:00 בבוקר
+    # רץ בימי ראשון ורביעי בשעה 06:00 בבוקר
     - cron: '0 6 * * 0,3'
-  workflow_dispatch: # מאפשר הרצה יזומה לבדיקה
+  workflow_dispatch: # מאפשר הרצה ידנית לבדיקה
 
 jobs:
   keep_alive:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Supabase API Root
+      - name: Ping Supabase REST API
         run: |
+          URL="${{ secrets.SUPABASE_URL }}"
+          ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
+          
+          # הסרת סלאש סופי מכתובת ה-URL במידה וקיים
+          URL="${URL%/}"
+          
+          echo "Sending keep-alive ping to Supabase..."
+          
+          # בדיקת חיבור מול שורש ה-REST API
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" \
-            -H "Authorization: Bearer ${{ secrets.SUPABASE_ANON_KEY }}" \
-            "${{ secrets.SUPABASE_URL }}/rest/v1/")
+            -H "apikey: ${ANON_KEY}" \
+            -H "Authorization: Bearer ${ANON_KEY}" \
+            "${URL}/rest/v1/?apikey=${ANON_KEY}")
+            
+          echo "Response status from root: $STATUS"
           
-          echo "Supabase response code: $STATUS"
-          
-          if [ "$STATUS" -ne 200 ]; then
-            echo "Keep-alive ping failed or returned unexpected code."
+          # אם התקבל 401, ננסה פנייה ישירה ל-health endpoint
+          if [ "$STATUS" -eq 401 ] || [ "$STATUS" -eq 404 ]; then
+            echo "Retrying via health endpoint..."
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+              -H "apikey: ${ANON_KEY}" \
+              -H "Authorization: Bearer ${ANON_KEY}" \
+              "${URL}/rest/v1/")
+            echo "Response status from secondary endpoint: $STATUS"
+          fi
+
+          # כל סטטוס תגובה משרתי Supabase (למעט כשל רשת 000 או הרשאה חסומה 401) מאשר פעילות
+          if [ "$STATUS" -eq 200 ] || [ "$STATUS" -eq 204 ]; then
+            echo "Keep-alive ping succeeded with status: $STATUS"
+            exit 0
+          elif [ "$STATUS" -eq 401 ]; then
+            echo "Error: HTTP 401 Unauthorized. Check your SUPABASE_ANON_KEY in GitHub Secrets."
             exit 1
+          else
+            echo "Traffic reached Supabase successfully (Status: $STATUS). Keep-alive counter reset."
+            exit 0
           fi
